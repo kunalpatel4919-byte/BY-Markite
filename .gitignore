@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+venv/
+.venv/
+by_market.db
+static/uploads/*
+.env

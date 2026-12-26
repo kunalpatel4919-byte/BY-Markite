@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BY Market - Account</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #eef4ff;
+            padding: 20px;
+        }
+
+        .account-box {
+            width: 100%;
+            max-width: 420px;
+            background: white;
+            padding: 35px;
+            border-radius: 16px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.10);
+        }
+
+        .logo {
+            text-align: center;
+            color: #1769e0;
+            font-size: 30px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+
+        h2 {
+            text-align: center;
+            color: #172b4d;
+            margin-bottom: 25px;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 25px;
+        }
+
+        .tabs a {
+            flex: 1;
+            text-align: center;
+            padding: 12px;
+            text-decoration: none;
+            border-radius: 8px;
+            background: #edf2fa;
+            color: #333;
+            font-weight: bold;
+        }
+
+        .tabs a.active {
+            background: #1769e0;
+            color: white;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 7px;
+            color: #26364d;
+            font-weight: bold;
+        }
+
+        input {
+            width: 100%;
+            padding: 13px;
+            border: 1px solid #ccd6e5;
+            border-radius: 8px;
+            margin-bottom: 18px;
+            font-size: 15px;
+        }
+
+        input:focus {
+            outline: 2px solid #1769e0;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            background: #1769e0;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #0d50b5;
+        }
+
+        .message {
+            padding: 10px;
+            margin-bottom: 15px;
+            background: #fff0f0;
+            color: #c62828;
+            border-radius: 7px;
+        }
+
+        .back {
+            display: block;
+            text-align: center;
+            margin-top: 20px;
+            color: #1769e0;
+            text-decoration: none;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="account-box">
+
+    <div class="logo">BY Market</div>
+
+    {% if mode == "register" %}
+        <h2>Create Your Account</h2>
+    {% else %}
+        <h2>Welcome Back</h2>
+    {% endif %}
+
+    <div class="tabs">
+        <a href="{{ url_for('account', mode='login') }}"
+           class="{{ 'active' if mode != 'register' else '' }}">
+            Login
+        </a>
+
+        <a href="{{ url_for('account', mode='register') }}"
+           class="{{ 'active' if mode == 'register' else '' }}">
+            Sign Up
+        </a>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+            <div class="message">{{ message }}</div>
+        {% endfor %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('account') }}">
+
+        {% if mode == "register" %}
+            <input type="hidden" name="action" value="register">
+        {% else %}
+            <input type="hidden" name="action" value="login">
+        {% endif %}
+
+        <label>Username</label>
+        <input
+            type="text"
+            name="username"
+            placeholder="Enter your username"
+            required
+        >
+
+        <label>Password</label>
+        <input
+            type="password"
+            name="password"
+            placeholder="Enter your password"
+            minlength="6"
+            required
+        >
+
+        {% if mode == "register" %}
+            <button type="submit">Create Account</button>
+        {% else %}
+            <button type="submit">Login</button>
+        {% endif %}
+
+    </form>
+
+    <a class="back" href="{{ url_for('home') }}">
+        ← Back to Home
+    </a>
+
+</div>
+
+</body>
+</html>

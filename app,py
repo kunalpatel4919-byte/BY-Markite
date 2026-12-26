@@ -1,0 +1,243 @@
+import os
+import sqlite3
+import uuid
+
+from flask import (
+    Flask, render_template, request,
+    redirect, url_for, flash, session
+)
+from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
+
+app = Flask(__name__)
+app.secret_key = os.environ.get("SECRET_KEY", "by-market-change-this-key")
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "by_market.db")
+UPLOAD_FOLDER = os.path.join(BASE_DIR, "static", "uploads")
+
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+
+ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+
+
+def get_db():
+    db = sqlite3.connect(DB_PATH)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def init_db():
+    db = get_db()
+
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password TEXT NOT NULL
+        )
+    """)
+
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            price REAL NOT NULL,
+            category TEXT NOT NULL,
+            location TEXT NOT NULL,
+            description TEXT,
+            image TEXT,
+            user_id INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+    """)
+
+    db.commit()
+    db.close()
+
+
+def allowed_file(filename):
+    return (
+        "." in filename
+        and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+    )
+
+
+@app.route("/")
+def home():
+    search = request.args.get("q", "").strip()
+    category = request.args.get("category", "").strip()
+
+    db = get_db()
+
+    sql = "SELECT * FROM products WHERE 1=1"
+    params = []
+
+    if search:
+        sql += " AND (title LIKE ? OR description LIKE ? OR location LIKE ?)"
+        word = f"%{search}%"
+        params.extend([word, word, word])
+
+    if category:
+        sql += " AND category = ?"
+        params.append(category)
+
+    sql += " ORDER BY id DESC"
+
+    products = db.execute(sql, params).fetchall()
+    db.close()
+
+    categories = [
+        "Cars", "Bikes", "Mobiles",
+        "Electronics", "Furniture", "Fashion", "Other"
+    ]
+
+    return render_template(
+        "index.html",
+        products=products,
+        categories=categories,
+        search=search,
+        selected_category=category,
+        username=session.get("username")
+    )
+
+
+@app.route("/account", methods=["GET", "POST"])
+def account():
+    mode = request.args.get("mode", "login")
+
+    if request.method == "POST":
+        action = request.form.get("action")
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+
+        if not username or not password:
+            flash("Username और password दोनों भरें।", "error")
+            return redirect(url_for("account", mode=action))
+
+        db = get_db()
+
+        if action == "register":
+            if len(password) < 6:
+                db.close()
+                flash("Password कम से कम 6 अक्षरों का होना चाहिए।", "error")
+                return redirect(url_for("account", mode="register"))
+
+            try:
+                db.execute(
+                    "INSERT INTO users (username, password) VALUES (?, ?)",
+                    (username, generate_password_hash(password))
+                )
+                db.commit()
+                user = db.execute(
+                    "SELECT * FROM users WHERE username = ?", (username,)
+                ).fetchone()
+                session["user_id"] = user["id"]
+                session["username"] = user["username"]
+                db.close()
+                flash("आपका अकाउंट बन गया है!", "success")
+                return redirect(url_for("home"))
+
+            except sqlite3.IntegrityError:
+                db.close()
+                flash("यह Username पहले से मौजूद है।", "error")
+                return redirect(url_for("account", mode="register"))
+
+        elif action == "login":
+            user = db.execute(
+                "SELECT * FROM users WHERE username = ?", (username,)
+            ).fetchone()
+            db.close()
+
+            if user and check_password_hash(user["password"], password):
+                session["user_id"] = user["id"]
+                session["username"] = user["username"]
+                flash("Login सफल हुआ!", "success")
+                return redirect(url_for("home"))
+
+            flash("Username या password गलत है।", "error")
+            return redirect(url_for("account", mode="login"))
+
+        db.close()
+
+    return render_template("account.html", mode=mode)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    flash("आप Logout हो गए हैं।", "success")
+    return redirect(url_for("home"))
+
+
+@app.route("/sell", methods=["POST"])
+def sell():
+    if "user_id" not in session:
+        flash("सामान बेचने के लिए पहले Login करें।", "error")
+        return redirect(url_for("account"))
+
+    title = request.form.get("title", "").strip()
+    price_text = request.form.get("price", "").strip()
+    category = request.form.get("category", "").strip()
+    location = request.form.get("location", "").strip()
+    description = request.form.get("description", "").strip()
+
+    if not title or not price_text or not category or not location:
+        flash("सभी जरूरी जानकारी भरें।", "error")
+        return redirect(url_for("home"))
+
+    try:
+        price = float(price_text)
+        if price <= 0:
+            raise ValueError()
+    except ValueError:
+        flash("सही कीमत डालें।", "error")
+        return redirect(url_for("home"))
+
+    image_name = None
+    image = request.files.get("image")
+
+    if image and image.filename:
+        if not allowed_file(image.filename):
+            flash("केवल JPG, JPEG, PNG और WEBP फोटो अपलोड करें।", "error")
+            return redirect(url_for("home"))
+
+        extension = secure_filename(image.filename).rsplit(".", 1)[1].lower()
+        image_name = f"{uuid.uuid4().hex}.{extension}"
+        image.save(os.path.join(UPLOAD_FOLDER, image_name))
+
+    db = get_db()
+    db.execute("""
+        INSERT INTO products
+        (title, price, category, location, description, image, user_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (
+        title, price, category, location,
+        description, image_name, session["user_id"]
+    ))
+    db.commit()
+    db.close()
+
+    flash("आपका सामान सफलतापूर्वक पोस्ट हो गया!", "success")
+    return redirect(url_for("home"))
+
+
+@app.errorhandler(413)
+def too_large(error):
+    flash("फोटो का आकार 5 MB से कम रखें।", "error")
+    return redirect(url_for("home"))
+
+
+init_db()
+
+if __name__ == "__main__":
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=True
+        )
+    
